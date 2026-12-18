@@ -45,9 +45,14 @@ jobs:
           cp ../ax3600.config .config
           make defconfig
           echo "=== target device ==="
-          grep -E 'CONFIG_TARGET_qualcommax_ipq807x|DEVICE_xiaomi_ax3600|KERNEL_PATCHVER|linux-6.6' .config | head -20
+          grep -E 'CONFIG_TARGET_qualcommax_ipq807x|DEVICE_xiaomi_ax3600' .config | head -20
           echo "=== argon / python3 ==="
           grep -E 'CONFIG_PACKAGE_luci-theme-argon|CONFIG_PACKAGE_python3=' .config
+          # HARD CHECK: abort early if AX3600 was not selected
+          grep -q 'CONFIG_TARGET_qualcommax_ipq807x_DEVICE_xiaomi_ax3600=y' .config || {
+            echo "FATAL: xiaomi_ax3600 target NOT selected, aborting build"; exit 1;
+          }
+          echo "OK: xiaomi_ax3600 target confirmed"
 
       - name: Build firmware
         run: |
