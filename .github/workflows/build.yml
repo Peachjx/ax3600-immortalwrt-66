@@ -1,0 +1,77 @@
+name: Build ImmortalWrt 6.6 AX3600
+
+on:
+  workflow_dispatch:
+  repository_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - name: Checkout helper repo
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -y
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
+            ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
+            bzip2 ccache clang cmake cpio curl device-tree-compiler ecj fastjar flex gawk gettext \
+            gcc-multilib g++-multilib git gnutls-dev gperf haveged help2man intltool libelf-dev \
+            libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses-dev \
+            libpython3-dev libreadline-dev libssl-dev libtool libyaml-dev libz-dev lld llvm \
+            lrzsz mkisofs msmtp nano ninja-build p7zip p7zip-full patch pkgconf python3 \
+            python3-pip python3-ply python3-docutils python3-pyelftools qemu-utils re2c rsync \
+            scons squashfs-tools subversion swig texinfo uglifyjs upx-ucl unzip vim wget \
+            xmlto xxd zlib1g-dev zstd
+          git config --global user.email build@localhost
+          git config --global user.name build
+
+      - name: Clone ImmortalWrt openwrt-24.10 (kernel 6.6)
+        run: |
+          git clone --depth 1 -b openwrt-24.10 https://github.com/immortalwrt/immortalwrt.git openwrt
+          echo "KERNEL_PATCHVER=$(grep KERNEL_PATCHVER openwrt/target/linux/qualcommax/Makefile | head -1)" >> $GITHUB_ENV
+
+      - name: Update feeds
+        run: |
+          cd openwrt
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Install custom config
+        run: |
+          cd openwrt
+          cp ../ax3600.config .config
+          make defconfig
+          echo "=== target device ==="
+          grep -E 'CONFIG_TARGET_qualcommax_ipq807x|DEVICE_xiaomi_ax3600|KERNEL_PATCHVER|linux-6.6' .config | head -20
+          echo "=== argon / python3 ==="
+          grep -E 'CONFIG_PACKAGE_luci-theme-argon|CONFIG_PACKAGE_python3=' .config
+
+      - name: Build firmware
+        run: |
+          cd openwrt
+          make -j$(nproc) || { echo "first pass failed, retry verbose single-thread"; make -j1 V=s; }
+
+      - name: Collect artifacts
+        run: |
+          mkdir -p artifacts
+          cp openwrt/bin/targets/qualcommax/ipq807x/*sysupgrade*bin* artifacts/ 2>/dev/null || true
+          cp openwrt/bin/targets/qualcommax/ipq807x/*initramfs* artifacts/ 2>/dev/null || true
+          cp openwrt/bin/targets/qualcommax/ipq807x/*factory*  artifacts/ 2>/dev/null || true
+          cp openwrt/.config ax3600-final.config || true
+          cp openwrt/target/linux/qualcommax/Makefile artifacts/qualcommax-makefile.txt
+          ls -lh artifacts
+          echo "=== sha256 ==="
+          sha256sum artifacts/*
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: immortalwrt-6.6-ax3600
+          path: |
+            openwrt/bin/targets/qualcommax/ipq807x/*
+            ax3600.config
+          if-no-files-found: error
+          retention-days: 30
